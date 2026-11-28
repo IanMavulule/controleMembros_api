@@ -17,17 +17,22 @@ class AttendanceService
     public function __construct(private readonly PersonService $personService) {}
 
     /**
-     * Pessoas presentes no culto, pela ordem de registo.
+     * Pessoas presentes no culto: a última registada aparece primeiro.
      *
      * @param  array{search?: string, type?: string, gender?: string, class_group_id?: int|string, location_id?: int|string, per_page?: int|string}  $filters
      */
     public function list(Worship $worship, array $filters = []): LengthAwarePaginator
     {
-        return $this->filteredQuery($worship, $filters)->paginate((int) ($filters['per_page'] ?? 50));
+        return $this->filteredQuery($worship, $filters)
+            ->reorder()
+            ->orderByDesc('person_worship.created_at')
+            ->orderByDesc('person_worship.id')
+            ->paginate((int) ($filters['per_page'] ?? 50));
     }
 
     /**
-     * Query partilhada pela listagem e pela exportação dos presentes.
+     * Query partilhada pela listagem e pela exportação dos presentes (por ordem de chegada;
+     * a listagem inverte a ordem).
      *
      * @param  array{search?: string, type?: string, gender?: string, class_group_id?: int|string, location_id?: int|string}  $filters
      * @return BelongsToMany<Person, Worship>

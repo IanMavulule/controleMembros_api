@@ -7,6 +7,7 @@ use App\Models\Person;
 use App\Models\Program;
 use App\Models\User;
 use App\Models\Worship;
+use App\Services\AttendanceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
@@ -382,6 +383,27 @@ test('attendance list shows the people and the visitor/member summary', function
         ->assertOk()
         ->assertJsonCount(1, 'data')
         ->assertJsonPath('data.0.id', $member->id);
+});
+
+test('attendance list shows the latest registered person first while the export keeps arrival order', function () {
+    $first = Person::factory()->create(['name' => 'Primeira Pessoa']);
+    $second = Person::factory()->create(['name' => 'Segunda Pessoa']);
+    $third = Person::factory()->create(['name' => 'Terceira Pessoa']);
+    $this->worship->people()->attach($first->id, ['created_at' => '2026-11-22 08:00:00']);
+    $this->worship->people()->attach($third->id, ['created_at' => '2026-11-22 08:10:00']);
+    $this->worship->people()->attach($second->id, ['created_at' => '2026-11-22 08:05:00']);
+
+    $ids = $this->actingAs($this->worker, 'sanctum')
+        ->getJson(route('worships.attendances.index', $this->worship))
+        ->assertOk()
+        ->json('data.*.id');
+    expect($ids)->toBe([$third->id, $second->id, $first->id]);
+
+    $exportOrder = app(AttendanceService::class)
+        ->filteredQuery($this->worship)
+        ->pluck('people.id')
+        ->all();
+    expect($exportOrder)->toBe([$first->id, $second->id, $third->id]);
 });
 
 test('attendance list search matches the full name', function () {
