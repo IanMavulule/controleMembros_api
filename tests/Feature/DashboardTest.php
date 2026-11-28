@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\ClassGroup;
+use App\Models\Location;
 use App\Models\Person;
 use App\Models\Program;
 use App\Models\User;
@@ -58,6 +59,29 @@ test('overview returns people, programs, attendance and per program totals', fun
         ->and($byProgram['Culto de Domingo'])->toMatchArray(['worships' => 2, 'attendances' => 5, 'average_per_worship' => 2.5, 'last_worship_date' => '2026-11-08'])
         ->and($byProgram['Jovens'])->toMatchArray(['worships' => 1, 'attendances' => 1])
         ->and($byProgram['Antigo'])->toMatchArray(['worships' => 0, 'attendances' => 0, 'last_worship_date' => null]);
+});
+
+test('overview breaks people and attendees down by gender and neighbourhood', function () {
+    $zonaVerde = Location::factory()->create(['name' => 'Zona Verde']);
+    $this->member->update(['location_id' => $zonaVerde->id]);
+    $this->visitor->update(['location_id' => $zonaVerde->id]);
+    $this->otherVisitor->update(['location_id' => null]);
+    Person::factory()->create(['gender' => 'male']);
+
+    $this->actingAs($this->admin, 'sanctum')
+        ->getJson(route('dashboard.overview'))
+        ->assertOk()
+        ->assertJsonPath('data.people.by_gender', ['male' => 2, 'female' => 2])
+        ->assertJsonPath('data.attendance.by_gender', ['male' => 1, 'female' => 2])
+        ->assertJsonPath('data.by_location', [
+            ['id' => $zonaVerde->id, 'name' => 'Zona Verde', 'total' => 2],
+            ['id' => null, 'name' => 'Sem zona / bairro', 'total' => 1],
+        ]);
+
+    $this->actingAs($this->admin, 'sanctum')
+        ->getJson(route('dashboard.overview', ['program_id' => $this->youth->id]))
+        ->assertJsonPath('data.attendance.by_gender', ['male' => 0, 'female' => 1])
+        ->assertJsonPath('data.by_location', [['id' => $zonaVerde->id, 'name' => 'Zona Verde', 'total' => 1]]);
 });
 
 test('overview filters by period and program', function () {
@@ -137,6 +161,26 @@ test('worship dashboard breaks attendance down and counts first timers', functio
     $this->actingAs($this->admin, 'sanctum')
         ->getJson(route('dashboard.worship', $this->first))
         ->assertJsonPath('data.stats.first_time', 1);
+});
+
+test('worship dashboard counts attendance per neighbourhood including people without one', function () {
+    $zonaVerde = Location::factory()->create(['name' => 'Zona Verde']);
+    $this->member->update(['location_id' => $zonaVerde->id]);
+    $this->visitor->update(['location_id' => $zonaVerde->id]);
+    $this->otherVisitor->update(['location_id' => null]);
+
+    $this->actingAs($this->admin, 'sanctum')
+        ->getJson(route('dashboard.worship', $this->second))
+        ->assertOk()
+        ->assertJsonPath('data.stats.by_location', [
+            ['id' => $zonaVerde->id, 'name' => 'Zona Verde', 'total' => 2],
+            ['id' => null, 'name' => 'Sem zona / bairro', 'total' => 1],
+        ]);
+
+    $this->actingAs($this->admin, 'sanctum')
+        ->getJson(route('worships.attendances.index', [$this->second, 'location_id' => $zonaVerde->id]))
+        ->assertOk()
+        ->assertJsonCount(2, 'data');
 });
 
 test('attendance list filters by gender and class', function () {

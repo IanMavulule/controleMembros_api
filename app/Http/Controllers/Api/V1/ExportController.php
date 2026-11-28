@@ -57,7 +57,7 @@ class ExportController extends Controller
     {
         Gate::authorize('view', $worship);
 
-        $filters = array_filter($request->only(['search', 'type', 'gender', 'class_group_id']), fn ($value) => filled($value));
+        $filters = array_filter($request->only(['search', 'type', 'gender', 'class_group_id', 'location_id']), fn ($value) => filled($value));
         $date = $worship->date->format('Y-m-d');
 
         return Excel::download(

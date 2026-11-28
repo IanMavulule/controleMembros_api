@@ -24,7 +24,7 @@ class AttendanceController extends Controller
     {
         Gate::authorize('view', $worship);
 
-        $people = $this->attendanceService->list($worship, $request->only(['search', 'type', 'gender', 'class_group_id', 'per_page']));
+        $people = $this->attendanceService->list($worship, $request->only(['search', 'type', 'gender', 'class_group_id', 'location_id', 'per_page']));
 
         return PersonResource::collection($people)
             ->additional([
@@ -38,7 +38,12 @@ class AttendanceController extends Controller
     public function store(StoreAttendanceRequest $request, Worship $worship): JsonResponse
     {
         try {
-            $result = $this->attendanceService->register($worship, $request->validated(), $request->user());
+            $result = $this->attendanceService->register(
+                $worship,
+                $request->validated(),
+                $request->user(),
+                $request->personUpdates(),
+            );
         } catch (DomainException $e) {
             return $this->error($e->getMessage(), 422);
         }
@@ -46,6 +51,7 @@ class AttendanceController extends Controller
         $message = match (true) {
             $result['promoted'] => 'Presença registada. '.$result['person']->full_name.' passou a ser membro!',
             $result['person_created'] => 'Pessoa registada e presença confirmada.',
+            $result['person_updated'] => 'Presença registada e dados actualizados.',
             default => 'Presença registada.',
         };
 
@@ -54,6 +60,7 @@ class AttendanceController extends Controller
                 'success' => true,
                 'message' => $message,
                 'person_created' => $result['person_created'],
+                'person_updated' => $result['person_updated'],
                 'promoted_to_member' => $result['promoted'],
             ])
             ->response()

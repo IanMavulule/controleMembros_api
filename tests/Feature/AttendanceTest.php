@@ -27,8 +27,7 @@ beforeEach(function () {
 
 $newPerson = fn (array $overrides = []): array => [
     'phone' => '+258841112233',
-    'name' => 'Maria',
-    'surname' => 'Cossa',
+    'name' => 'Maria Cossa',
     'gender' => 'female',
     'class_group_id' => ClassGroup::factory()->create()->id,
     ...$overrides,
@@ -77,21 +76,20 @@ test('an existing phone reuses the person instead of creating another', function
 });
 
 test('data sent for an existing phone does not overwrite the person', function () use ($newPerson) {
-    Person::factory()->create(['phone' => '+258841112233', 'name' => 'Maria', 'surname' => 'Cossa']);
+    Person::factory()->create(['phone' => '+258841112233', 'name' => 'Maria Cossa']);
 
     $this->actingAs($this->worker, 'sanctum')
-        ->postJson(route('worships.attendances.store', $this->worship), $newPerson(['name' => 'Outro', 'surname' => 'Nome']))
+        ->postJson(route('worships.attendances.store', $this->worship), $newPerson(['name' => 'Outro Nome']))
         ->assertCreated()
         ->assertJsonPath('data.full_name', 'Maria Cossa');
 });
 
-test('a new phone requires name, surname and gender but not class', function () use ($newPerson) {
+test('a new phone requires the full name and gender but not class', function () use ($newPerson) {
     $this->actingAs($this->worker, 'sanctum')
         ->postJson(route('worships.attendances.store', $this->worship), ['phone' => '+258849999999'])
         ->assertUnprocessable()
         ->assertJsonValidationErrors([
-            'name' => 'Indique o nome para registar a pessoa.',
-            'surname' => 'Indique o apelido para registar a pessoa.',
+            'name' => 'Indique o nome completo para registar a pessoa.',
             'gender' => 'Indique o género para registar a pessoa.',
         ])
         ->assertJsonMissingValidationErrors('class_group_id');
@@ -118,11 +116,11 @@ test('without phone every registration creates a new person', function () use ($
         ->assertCreated()
         ->assertJsonPath('person_created', true);
 
-    expect(Person::where('name', 'Maria')->whereNull('phone')->count())->toBe(2);
+    expect(Person::where('name', 'Maria Cossa')->whereNull('phone')->count())->toBe(2);
 });
 
 test('a person chosen from the list is reused by id even without phone', function () {
-    $person = Person::factory()->create(['phone' => null, 'name' => 'Rita', 'surname' => 'Langa']);
+    $person = Person::factory()->create(['phone' => null, 'name' => 'Rita Langa']);
 
     $this->actingAs($this->worker, 'sanctum')
         ->postJson(route('worships.attendances.store', $this->worship), ['person_id' => $person->id])
@@ -131,6 +129,143 @@ test('a person chosen from the list is reused by id even without phone', functio
         ->assertJsonPath('data.id', $person->id);
 
     expect(Person::count())->toBe(1);
+});
+
+test('choosing a person registers the attendance and updates the edited data', function () {
+    $person = Person::factory()->create(['name' => 'Rita Langa', 'phone' => '+258841111111', 'location_id' => null]);
+    $location = Location::factory()->create(['name' => 'Zona Verde']);
+    $classGroup = ClassGroup::factory()->create();
+
+    $this->actingAs($this->worker, 'sanctum')
+        ->postJson(route('worships.attendances.store', $this->worship), [
+            'person_id' => $person->id,
+            'name' => 'Rita  Langa Cossa',
+            'phone' => '84 111 1111',
+            'gender' => 'female',
+            'location_id' => $location->id,
+            'class_group_id' => $classGroup->id,
+        ])
+        ->assertCreated()
+        ->assertJsonPath('message', 'Presença registada e dados actualizados.')
+        ->assertJsonPath('person_created', false)
+        ->assertJsonPath('person_updated', true)
+        ->assertJsonPath('data.name', 'Rita Langa Cossa')
+        ->assertJsonPath('data.location.id', $location->id)
+        ->assertJsonPath('data.class_group.id', $classGroup->id);
+
+    expect($this->worship->people()->whereKey($person->id)->exists())->toBeTrue()
+        ->and(Person::count())->toBe(1);
+});
+
+test('choosing a person without changes only registers the attendance', function () {
+    $person = Person::factory()->create(['name' => 'Rita Langa']);
+
+    $this->actingAs($this->worker, 'sanctum')
+        ->postJson(route('worships.attendances.store', $this->worship), ['person_id' => $person->id, 'name' => 'Rita Langa'])
+        ->assertCreated()
+        ->assertJsonPath('message', 'Presença registada.')
+        ->assertJsonPath('person_updated', false);
+});
+
+test('the phone of a chosen person can change to a free number', function () {
+    $person = Person::factory()->create(['phone' => '+258841111111']);
+
+    $this->actingAs($this->worker, 'sanctum')
+        ->postJson(route('worships.attendances.store', $this->worship), ['person_id' => $person->id, 'phone' => '84 222 3333'])
+        ->assertCreated()
+        ->assertJsonPath('data.phone', '+258842223333');
+
+    expect(Person::where('phone', '+258841111111')->exists())->toBeFalse()
+        ->and($person->fresh()->phone)->toBe('+258842223333');
+});
+
+test('the phone of a chosen person cannot take the number of someone else and nothing is saved', function () {
+    $person = Person::factory()->create(['name' => 'Rita Langa', 'phone' => '+258841111111']);
+    $owner = Person::factory()->create(['name' => 'Ana Cossa', 'phone' => '+258842223333']);
+
+    $this->actingAs($this->worker, 'sanctum')
+        ->postJson(route('worships.attendances.store', $this->worship), [
+            'person_id' => $person->id,
+            'name' => 'Outro Nome',
+            'phone' => '842223333',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['phone' => "Já existe uma pessoa com este número: Ana Cossa (ID {$owner->id})."]);
+
+    expect($person->fresh()->name)->toBe('Rita Langa')
+        ->and($person->fresh()->phone)->toBe('+258841111111')
+        ->and($this->worship->people()->count())->toBe(0);
+});
+
+test('a chosen person already in the worship is not updated', function () {
+    $person = Person::factory()->create(['name' => 'Rita Langa']);
+    $this->worship->people()->attach($person->id);
+
+    $this->actingAs($this->worker, 'sanctum')
+        ->postJson(route('worships.attendances.store', $this->worship), ['person_id' => $person->id, 'name' => 'Outro Nome'])
+        ->assertUnprocessable()
+        ->assertJsonPath('message', 'Rita Langa já está registado(a) neste culto.');
+
+    expect($person->fresh()->name)->toBe('Rita Langa');
+});
+
+test('the name of a chosen person cannot be emptied', function () {
+    $person = Person::factory()->create(['name' => 'Rita Langa']);
+
+    $this->actingAs($this->worker, 'sanctum')
+        ->postJson(route('worships.attendances.store', $this->worship), ['person_id' => $person->id, 'name' => ''])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('name');
+
+    expect($this->worship->people()->count())->toBe(0);
+});
+
+test('any user can change the type of a chosen person', function () {
+    $person = Person::factory()->create();
+
+    $this->actingAs($this->worker, 'sanctum')
+        ->postJson(route('worships.attendances.store', $this->worship), ['person_id' => $person->id, 'type' => 'member'])
+        ->assertCreated()
+        ->assertJsonPath('data.type', 'member')
+        ->assertJsonPath('person_updated', true);
+
+    expect($person->fresh()->became_member_at)->not->toBeNull();
+
+    $this->actingAs($this->worker, 'sanctum')
+        ->postJson(route('worships.attendances.store', Worship::factory()->for($this->myProgram)->create()), ['person_id' => $person->id, 'type' => 'x'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['type' => 'O tipo deve ser "visitor" ou "member".']);
+});
+
+test('a new person registered as member stays member and a visitor follows the 5 worships rule', function () use ($newPerson) {
+    $this->actingAs($this->worker, 'sanctum')
+        ->postJson(route('worships.attendances.store', $this->worship), $newPerson(['type' => 'member']))
+        ->assertCreated()
+        ->assertJsonPath('data.type', 'member')
+        ->assertJsonPath('promoted_to_member', false);
+
+    expect(Person::where('phone', '+258841112233')->sole()->became_member_at)->not->toBeNull();
+
+    $this->actingAs($this->worker, 'sanctum')
+        ->postJson(route('worships.attendances.store', $this->worship), $newPerson(['phone' => '+258849998877', 'type' => 'visitor']))
+        ->assertCreated()
+        ->assertJsonPath('data.type', 'visitor')
+        ->assertJsonPath('data.attendances_to_membership', 4);
+
+    $this->actingAs($this->worker, 'sanctum')
+        ->postJson(route('worships.attendances.store', $this->worship), $newPerson(['phone' => '+258849998866']))
+        ->assertCreated()
+        ->assertJsonPath('data.type', 'visitor');
+});
+
+test('the type sent for an existing phone without choosing the person is ignored', function () use ($newPerson) {
+    $person = Person::factory()->create(['phone' => '+258841112233']);
+
+    $this->actingAs($this->worker, 'sanctum')
+        ->postJson(route('worships.attendances.store', $this->worship), $newPerson(['type' => 'member']))
+        ->assertCreated()
+        ->assertJsonPath('data.id', $person->id)
+        ->assertJsonPath('data.type', 'visitor');
 });
 
 test('the phone must follow the +258 format', function () use ($newPerson) {
@@ -250,8 +385,8 @@ test('attendance list shows the people and the visitor/member summary', function
 });
 
 test('attendance list search matches the full name', function () {
-    $maria = Person::factory()->create(['name' => 'Maria', 'surname' => 'Cossa']);
-    $joao = Person::factory()->create(['name' => 'João', 'surname' => 'Cossa']);
+    $maria = Person::factory()->create(['name' => 'Maria Cossa']);
+    $joao = Person::factory()->create(['name' => 'João Cossa']);
     $this->worship->people()->attach([$maria->id, $joao->id]);
 
     $this->actingAs($this->worker, 'sanctum')

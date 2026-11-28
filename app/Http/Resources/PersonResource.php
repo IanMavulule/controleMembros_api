@@ -20,7 +20,8 @@ class PersonResource extends JsonResource
         return [
             'id' => $this->id,
             'name' => $this->name,
-            'surname' => $this->surname,
+            // Mantido vazio enquanto houver clientes antigos que leem person.surname.
+            'surname' => '',
             'full_name' => $this->full_name,
             'gender' => $this->gender->value,
             'gender_label' => $this->gender->label(),

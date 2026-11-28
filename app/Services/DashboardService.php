@@ -28,6 +28,8 @@ class DashboardService
             ->selectRaw('count(*) as total')
             ->selectRaw('sum(case when type = ? then 1 else 0 end) as members', [PersonTypeEnum::Member->value])
             ->selectRaw('sum(case when type = ? then 1 else 0 end) as visitors', [PersonTypeEnum::Visitor->value])
+            ->selectRaw("sum(case when gender = 'male' then 1 else 0 end) as men")
+            ->selectRaw("sum(case when gender = 'female' then 1 else 0 end) as women")
             ->first();
 
         $newPeople = Person::query()
@@ -46,6 +48,10 @@ class DashboardService
                 'total' => (int) $people->total,
                 'members' => (int) $people->members,
                 'visitors' => (int) $people->visitors,
+                'by_gender' => [
+                    'male' => (int) $people->men,
+                    'female' => (int) $people->women,
+                ],
                 'new_in_period' => $newPeople,
                 'new_members_in_period' => $newMembers,
             ],
@@ -53,9 +59,67 @@ class DashboardService
                 'total' => Program::count(),
                 'active' => Program::where('is_active', true)->count(),
             ],
-            'attendance' => $this->attendanceTotals($filters),
+            'attendance' => [
+                ...$this->attendanceTotals($filters),
+                'by_gender' => $this->attendeesByGender($filters),
+            ],
+            'by_location' => $this->attendeesByLocation($filters),
             'by_program' => $this->programsBreakdown($filters),
         ];
+    }
+
+    /**
+     * Pessoas diferentes presentes nos cultos do período/programa filtrados.
+     */
+    private function attendeeIds(array $filters): QueryBuilder
+    {
+        return $this->filteredWorships(
+            DB::table('person_worship')->join('worships', 'worships.id', '=', 'person_worship.worship_id'),
+            $filters
+        )
+            ->select('person_worship.person_id')
+            ->distinct();
+    }
+
+    /**
+     * @return array{male: int, female: int}
+     */
+    private function attendeesByGender(array $filters): array
+    {
+        $byGender = DB::table('people')
+            ->whereIn('people.id', $this->attendeeIds($filters))
+            ->select('people.gender', DB::raw('count(*) as total'))
+            ->groupBy('people.gender')
+            ->pluck('total', 'gender');
+
+        return [
+            'male' => (int) ($byGender['male'] ?? 0),
+            'female' => (int) ($byGender['female'] ?? 0),
+        ];
+    }
+
+    /**
+     * Pessoas diferentes presentes no período por zona/bairro (inclui "Sem zona / bairro").
+     *
+     * @return list<array{id: int|null, name: string, total: int}>
+     */
+    private function attendeesByLocation(array $filters): array
+    {
+        return DB::table('people')
+            ->leftJoin('locations', 'locations.id', '=', 'people.location_id')
+            ->whereIn('people.id', $this->attendeeIds($filters))
+            ->select('locations.id', 'locations.name', DB::raw('count(*) as total'))
+            ->groupBy('locations.id', 'locations.name')
+            ->orderByDesc('total')
+            ->orderBy('locations.name')
+            ->get()
+            ->map(fn ($row) => [
+                'id' => $row->id,
+                'name' => $row->name ?? 'Sem zona / bairro',
+                'total' => (int) $row->total,
+            ])
+            ->values()
+            ->all();
     }
 
     /**
@@ -144,6 +208,20 @@ class DashboardService
                 'total' => (int) $row->total,
             ]);
 
+        // Inclui quem não tem zona/bairro (id null → "Sem zona / bairro").
+        $byLocation = (clone $attendees)
+            ->leftJoin('locations', 'locations.id', '=', 'people.location_id')
+            ->select('locations.id', 'locations.name', DB::raw('count(*) as total'))
+            ->groupBy('locations.id', 'locations.name')
+            ->orderByDesc('total')
+            ->orderBy('locations.name')
+            ->get()
+            ->map(fn ($row) => [
+                'id' => $row->id,
+                'name' => $row->name ?? 'Sem zona / bairro',
+                'total' => (int) $row->total,
+            ]);
+
         return [
             'total' => (int) $byType->sum(),
             'members' => (int) ($byType[PersonTypeEnum::Member->value] ?? 0),
@@ -154,6 +232,7 @@ class DashboardService
                 'female' => (int) ($byGender['female'] ?? 0),
             ],
             'by_class_group' => $byClass->values(),
+            'by_location' => $byLocation->values(),
         ];
     }
 

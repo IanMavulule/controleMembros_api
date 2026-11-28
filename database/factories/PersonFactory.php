@@ -21,8 +21,7 @@ class PersonFactory extends Factory
     public function definition(): array
     {
         return [
-            'name' => fake()->firstName(),
-            'surname' => fake()->lastName(),
+            'name' => fake()->firstName().' '.fake()->lastName(),
             'gender' => fake()->randomElement(GenderEnum::values()),
             'phone' => '+258'.fake()->unique()->numerify('8########'),
             'location_id' => null,

@@ -5,6 +5,7 @@ namespace App\Exports;
 use App\Enums\GenderEnum;
 use App\Enums\PersonTypeEnum;
 use App\Models\ClassGroup;
+use App\Models\Location;
 use App\Models\Person;
 use App\Models\Worship;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -30,7 +31,7 @@ class AttendancesExport extends PeopleExport implements WithCustomStartCell
     /**
      * @param  BelongsToMany<Person, Worship>  $query
      * @param  array{total: int, visitors: int, members: int}  $summary  Totais do culto inteiro.
-     * @param  array{search?: string, type?: string, gender?: string, class_group_id?: int|string}  $filters
+     * @param  array{search?: string, type?: string, gender?: string, class_group_id?: int|string, location_id?: int|string}  $filters
      */
     public function __construct(
         private readonly Worship $worship,
@@ -132,6 +133,10 @@ class AttendancesExport extends PeopleExport implements WithCustomStartCell
 
         if (filled($this->filters['class_group_id'] ?? null)) {
             $parts[] = 'Turma: '.(ClassGroup::find($this->filters['class_group_id'])?->name ?? '—');
+        }
+
+        if (filled($this->filters['location_id'] ?? null)) {
+            $parts[] = 'Zona / bairro: '.(Location::find($this->filters['location_id'])?->name ?? '—');
         }
 
         if (filled($this->filters['search'] ?? null)) {

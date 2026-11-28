@@ -19,7 +19,7 @@ class AttendanceService
     /**
      * Pessoas presentes no culto, pela ordem de registo.
      *
-     * @param  array{search?: string, type?: string, gender?: string, class_group_id?: int|string, per_page?: int|string}  $filters
+     * @param  array{search?: string, type?: string, gender?: string, class_group_id?: int|string, location_id?: int|string, per_page?: int|string}  $filters
      */
     public function list(Worship $worship, array $filters = []): LengthAwarePaginator
     {
@@ -29,7 +29,7 @@ class AttendanceService
     /**
      * Query partilhada pela listagem e pela exportação dos presentes.
      *
-     * @param  array{search?: string, type?: string, gender?: string, class_group_id?: int|string}  $filters
+     * @param  array{search?: string, type?: string, gender?: string, class_group_id?: int|string, location_id?: int|string}  $filters
      * @return BelongsToMany<Person, Worship>
      */
     public function filteredQuery(Worship $worship, array $filters = []): BelongsToMany
@@ -44,6 +44,7 @@ class AttendanceService
             ->when(isset($filters['type']), fn ($q) => $q->where('people.type', $filters['type']))
             ->when(isset($filters['gender']), fn ($q) => $q->where('people.gender', $filters['gender']))
             ->when(isset($filters['class_group_id']), fn ($q) => $q->where('people.class_group_id', $filters['class_group_id']))
+            ->when(isset($filters['location_id']), fn ($q) => $q->where('people.location_id', $filters['location_id']))
             ->orderBy('person_worship.created_at');
     }
 
@@ -66,15 +67,18 @@ class AttendanceService
     }
 
     /**
-     * Regista a presença: reaproveita a pessoa com o mesmo número ou cria-a,
-     * associa-a ao culto e promove-a a membro se atingir o número de cultos.
+     * Regista a presença: reaproveita a pessoa (escolhida ou com o mesmo número) ou cria-a,
+     * associa-a ao culto, actualiza os dados dela se vierem $personUpdates (pessoa escolhida
+     * da lista) e promove-a a membro se atingir o número de cultos.
+     * Tudo numa transacção: se a actualização falhar, a presença também é desfeita.
      *
-     * @param  array{person_id?: int|null, phone?: string|null, name?: string|null, surname?: string|null, gender?: string|null, location_id?: int|null, class_group_id?: int|null}  $data
-     * @return array{person: Person, person_created: bool, promoted: bool}
+     * @param  array{person_id?: int|null, phone?: string|null, name?: string|null, gender?: string|null, location_id?: int|null, class_group_id?: int|null, type?: string|null}  $data
+     * @param  array<string, mixed>  $personUpdates
+     * @return array{person: Person, person_created: bool, person_updated: bool, promoted: bool}
      */
-    public function register(Worship $worship, array $data, User $registrar): array
+    public function register(Worship $worship, array $data, User $registrar, array $personUpdates = []): array
     {
-        return DB::transaction(function () use ($worship, $data, $registrar) {
+        return DB::transaction(function () use ($worship, $data, $registrar, $personUpdates) {
             [$person, $personCreated] = $this->findOrCreatePerson($data, $registrar);
 
             if ($worship->people()->whereKey($person->id)->exists()) {
@@ -87,11 +91,22 @@ class AttendanceService
                 throw new DomainException("{$person->full_name} já está registado(a) neste culto.");
             }
 
+            $personUpdated = false;
+            if ($personUpdates !== []) {
+                try {
+                    $personUpdated = (clone $person)->fill($personUpdates)->isDirty();
+                    $person = $this->personService->update($person, $personUpdates);
+                } catch (UniqueConstraintViolationException) {
+                    throw new DomainException('Este número acabou de ser atribuído a outra pessoa. Verifique o número e tente de novo.');
+                }
+            }
+
             $promoted = $this->personService->refreshMembership($person);
 
             return [
                 'person' => $this->personService->loadDetails($person->fresh()),
                 'person_created' => $personCreated,
+                'person_updated' => $personUpdated,
                 'promoted' => $promoted,
             ];
         });
@@ -101,7 +116,7 @@ class AttendanceService
      * Procura primeiro pelo número; só cria se não existir. Se outro pedido criar a mesma
      * pessoa em simultâneo, o índice único trava este e reaproveita-se o registo existente.
      *
-     * @param  array{person_id?: int|null, phone?: string|null, name?: string|null, surname?: string|null, gender?: string|null, location_id?: int|null, class_group_id?: int|null}  $data
+     * @param  array{person_id?: int|null, phone?: string|null, name?: string|null, gender?: string|null, location_id?: int|null, class_group_id?: int|null, type?: string|null}  $data
      * @return array{0: Person, 1: bool}
      */
     private function findOrCreatePerson(array $data, User $registrar): array
@@ -120,11 +135,11 @@ class AttendanceService
         try {
             $person = $this->personService->create([
                 'name' => $data['name'],
-                'surname' => $data['surname'],
                 'gender' => $data['gender'],
                 'phone' => $phone,
                 'location_id' => $data['location_id'] ?? null,
                 'class_group_id' => $data['class_group_id'] ?? null,
+                'type' => $data['type'] ?? PersonTypeEnum::Visitor->value,
             ], $registrar);
 
             return [$person, true];

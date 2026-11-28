@@ -15,8 +15,7 @@ beforeEach(function () {
 });
 
 $payload = fn (array $overrides = []): array => [
-    'name' => ' Maria ',
-    'surname' => 'Cossa',
+    'name' => ' Maria  Cossa ',
     'gender' => 'female',
     'class_group_id' => ClassGroup::factory()->create()->id,
     'phone' => '84 111 2233',
@@ -31,7 +30,8 @@ test('worker registers a person as visitor with normalized phone', function () u
     $this->actingAs($this->worker, 'sanctum')
         ->postJson(route('people.store'), $payload())
         ->assertCreated()
-        ->assertJsonPath('data.name', 'Maria')
+        ->assertJsonPath('data.name', 'Maria Cossa')
+        ->assertJsonPath('data.full_name', 'Maria Cossa')
         ->assertJsonPath('data.phone', '+258841112233')
         ->assertJsonPath('data.type', 'visitor')
         ->assertJsonPath('data.type_label', 'Visitante')
@@ -41,8 +41,18 @@ test('worker registers a person as visitor with normalized phone', function () u
         ->assertJsonPath('data.created_by.id', $this->worker->id);
 });
 
+test('a request from the old form with surname saves the full name in name', function () use ($payload) {
+    $this->actingAs($this->worker, 'sanctum')
+        ->postJson(route('people.store'), $payload(['name' => 'Maria', 'surname' => ' Cossa ']))
+        ->assertCreated()
+        ->assertJsonPath('data.name', 'Maria Cossa')
+        ->assertJsonPath('data.surname', '');
+
+    expect(Person::first()->getRawOriginal('surname'))->toBeNull();
+});
+
 test('registering a person with an existing phone is rejected and names the owner', function () use ($payload) {
-    $existing = Person::factory()->create(['phone' => '+258841112233', 'name' => 'Maria', 'surname' => 'Cossa']);
+    $existing = Person::factory()->create(['phone' => '+258841112233', 'name' => 'Maria Cossa']);
 
     $this->actingAs($this->worker, 'sanctum')
         ->postJson(route('people.store'), $payload(['phone' => '258841112233', 'name' => 'Outra']))
@@ -56,7 +66,7 @@ test('person registration validates input', function () {
     $this->actingAs($this->worker, 'sanctum')
         ->postJson(route('people.store'), ['gender' => 'x', 'phone' => '123', 'location_id' => 999])
         ->assertUnprocessable()
-        ->assertJsonValidationErrors(['name', 'surname', 'gender', 'phone', 'location_id'])
+        ->assertJsonValidationErrors(['name', 'gender', 'phone', 'location_id'])
         ->assertJsonMissingValidationErrors('class_group_id');
 
     $this->actingAs($this->worker, 'sanctum')
@@ -85,14 +95,14 @@ test('a person can be registered without phone and the phone added later', funct
 });
 
 test('has_phone lists only people with a phone number', function () {
-    Person::factory()->create(['name' => 'Rita', 'surname' => 'Langa', 'phone' => '+258841234567']);
-    Person::factory()->create(['name' => 'Rita', 'surname' => 'Sem Numero', 'phone' => null]);
+    Person::factory()->create(['name' => 'Rita Langa', 'phone' => '+258841234567']);
+    Person::factory()->create(['name' => 'Rita Sem Numero', 'phone' => null]);
 
     $this->actingAs($this->worker, 'sanctum')
         ->getJson(route('people.index', ['search' => 'rita', 'has_phone' => 1]))
         ->assertOk()
         ->assertJsonCount(1, 'data')
-        ->assertJsonPath('data.0.surname', 'Langa');
+        ->assertJsonPath('data.0.name', 'Rita Langa');
 
     $this->actingAs($this->worker, 'sanctum')
         ->getJson(route('people.index', ['search' => 'rita']))
@@ -137,13 +147,8 @@ test('people can be filtered and moved between classes', function () {
         ->assertJsonPath('data.class_group.id', $adults->id);
 });
 
-test('only admins may set the person type', function () use ($payload) {
+test('any user may set the person type', function () use ($payload) {
     $this->actingAs($this->worker, 'sanctum')
-        ->postJson(route('people.store'), $payload(['type' => 'member']))
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors(['type' => 'Apenas administradores podem definir o tipo da pessoa.']);
-
-    $this->actingAs($this->admin, 'sanctum')
         ->postJson(route('people.store'), $payload(['type' => 'member']))
         ->assertCreated()
         ->assertJsonPath('data.type', 'member')
@@ -190,15 +195,15 @@ test('people list filters by type, search and location', function () {
 });
 
 test('search matches each word of the full name and ignores phones for text-only terms', function () {
-    Person::factory()->create(['name' => 'Maria', 'surname' => 'Cossa', 'phone' => '+258841112233']);
-    Person::factory()->create(['name' => 'Maria', 'surname' => 'Langa']);
-    Person::factory()->create(['name' => 'João', 'surname' => 'Cossa']);
+    Person::factory()->create(['name' => 'Maria Cossa', 'phone' => '+258841112233']);
+    Person::factory()->create(['name' => 'Maria Langa']);
+    Person::factory()->create(['name' => 'João Cossa']);
 
     $this->actingAs($this->worker, 'sanctum')
         ->getJson(route('people.index', ['search' => 'maria cos']))
         ->assertOk()
         ->assertJsonCount(1, 'data')
-        ->assertJsonPath('data.0.surname', 'Cossa');
+        ->assertJsonPath('data.0.name', 'Maria Cossa');
 
     $this->actingAs($this->worker, 'sanctum')
         ->getJson(route('people.index', ['search' => 'Cossa']))
@@ -211,7 +216,7 @@ test('search matches each word of the full name and ignores phones for text-only
     $this->actingAs($this->worker, 'sanctum')
         ->getJson(route('people.index', ['search' => '84 111']))
         ->assertJsonCount(1, 'data')
-        ->assertJsonPath('data.0.name', 'Maria');
+        ->assertJsonPath('data.0.name', 'Maria Cossa');
 });
 
 test('show includes the attendances count', function () {
@@ -235,20 +240,15 @@ test('updating keeps the phone unique', function () {
         ->assertJsonValidationErrors('phone');
 
     $this->actingAs($this->worker, 'sanctum')
-        ->putJson(route('people.update', $person), ['phone' => $person->phone, 'surname' => 'Novo'])
+        ->putJson(route('people.update', $person), ['phone' => $person->phone, 'name' => 'Novo  Nome'])
         ->assertOk()
-        ->assertJsonPath('data.surname', 'Novo');
+        ->assertJsonPath('data.name', 'Novo Nome');
 });
 
-test('admin changes the type and the membership date follows', function () {
+test('any user changes the type and the membership date follows', function () {
     $person = Person::factory()->create();
 
     $this->actingAs($this->worker, 'sanctum')
-        ->putJson(route('people.update', $person), ['type' => 'member'])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('type');
-
-    $this->actingAs($this->admin, 'sanctum')
         ->putJson(route('people.update', $person), ['type' => 'member'])
         ->assertOk()
         ->assertJsonPath('data.type', 'member');

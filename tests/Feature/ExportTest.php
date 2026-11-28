@@ -24,8 +24,8 @@ beforeEach(function () {
     $group->users()->attach($this->worker);
     $group->programs()->attach($this->sunday);
 
-    $this->member = Person::factory()->member()->create(['name' => 'Ana', 'surname' => 'Cossa']);
-    $this->visitor = Person::factory()->create(['name' => 'Bruno', 'surname' => 'Langa']);
+    $this->member = Person::factory()->member()->create(['name' => 'Ana Cossa']);
+    $this->visitor = Person::factory()->create(['name' => 'Bruno Langa']);
 
     $this->sundayWorship = Worship::factory()->for($this->sunday)->create(['date' => '2026-11-08', 'name' => 'Culto de Domingo']);
     $this->youthWorship = Worship::factory()->for($this->youth)->create(['date' => '2026-11-07', 'name' => 'Noite Jovem']);
@@ -88,9 +88,9 @@ test('attendance export lists the people of a worship and honours filters', func
         $rows = exportedRows($export);
 
         expect($rows)->toHaveCount(1)
-            ->and($rows[0][0])->toBe('Ana')
-            ->and($rows[0][4])->toBe('Membro')
-            ->and($rows[0][5])->toBe($this->member->classGroup->name);
+            ->and($rows[0][0])->toBe('Ana Cossa')
+            ->and($rows[0][3])->toBe('Membro')
+            ->and($rows[0][4])->toBe($this->member->classGroup->name);
 
         return true;
     });
@@ -121,7 +121,7 @@ test('attendance spreadsheet starts with the worship details above the table', f
     // Bloco de 9 linhas + 1 em branco: a tabela começa na linha 11.
     expect($sheet->getCell('A10')->getValue())->toBeNull()
         ->and($sheet->getCell('A11')->getValue())->toBe('Nome')
-        ->and($sheet->getCell('A12')->getValue())->toBe('Ana')
+        ->and($sheet->getCell('A12')->getValue())->toBe('Ana Cossa')
         ->and($sheet->getCell('A13')->getValue())->toBeNull()
         ->and($sheet->getAutoFilter()->getRange())->toStartWith('A11:')
         ->and($sheet->getFreezePane())->toBe('A12');
@@ -142,9 +142,9 @@ test('people export filters by type without attendance or membership columns', f
         $rows = exportedRows($export);
 
         expect($rows)->toHaveCount(1)
-            ->and($rows[0][0])->toBe('Bruno')
-            ->and($rows[0][4])->toBe('Visitante')
-            ->and($export->headings())->toBe(['Nome', 'Apelido', 'Celular', 'Género', 'Tipo', 'Turma', 'Zona / bairro', 'Registado em']);
+            ->and($rows[0][0])->toBe('Bruno Langa')
+            ->and($rows[0][3])->toBe('Visitante')
+            ->and($export->headings())->toBe(['Nome', 'Celular', 'Género', 'Tipo', 'Turma', 'Zona / bairro', 'Registado em']);
 
         return true;
     });

@@ -45,12 +45,11 @@ class PersonService
                 filter_var($filters['has_phone'] ?? false, FILTER_VALIDATE_BOOLEAN),
                 fn ($q) => $q->whereNotNull('phone')
             )
-            ->orderBy('name')
-            ->orderBy('surname');
+            ->orderBy('name');
     }
 
     /**
-     * Pesquisa por nome completo (cada palavra no nome ou apelido) ou pelo número.
+     * Pesquisa por nome completo (cada palavra tem de aparecer no nome) ou pelo número.
      * O número só entra com 3+ dígitos, para "Maria" não coincidir com todos os números.
      *
      * @param  Builder<Person>  $query
@@ -61,7 +60,7 @@ class PersonService
         $phone = $prefix ? "{$prefix}.phone" : 'phone';
 
         $query->where(function (Builder $sub) use ($search, $digits, $prefix, $phone) {
-            $sub->where(fn (Builder $names) => $this->applyFullNameSearch($names, $search, $prefix, 'surname'));
+            $sub->where(fn (Builder $names) => $this->applyFullNameSearch($names, $search, $prefix, null));
 
             if (strlen($digits) >= 3) {
                 $sub->orWhere($phone, 'like', "%{$digits}%");
@@ -78,7 +77,7 @@ class PersonService
     }
 
     /**
-     * @param  array{name: string, surname: string, gender: string, phone?: string|null, class_group_id?: int|null, location_id?: int|null, type?: string}  $data
+     * @param  array{name: string, gender: string, phone?: string|null, class_group_id?: int|null, location_id?: int|null, type?: string}  $data
      */
     public function create(array $data, User $creator): Person
     {
@@ -86,7 +85,6 @@ class PersonService
 
         $person = Person::create([
             'name' => $data['name'],
-            'surname' => $data['surname'],
             'gender' => $data['gender'],
             'phone' => $data['phone'] ?? null,
             'location_id' => $data['location_id'] ?? null,

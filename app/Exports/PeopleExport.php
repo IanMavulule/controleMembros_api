@@ -51,7 +51,7 @@ class PeopleExport implements FromCollection, ShouldAutoSize, WithEvents, WithHe
     public function headings(): array
     {
         return [
-            'Nome', 'Apelido', 'Celular', 'Género', 'Tipo', 'Turma', 'Zona / bairro',
+            'Nome', 'Celular', 'Género', 'Tipo', 'Turma', 'Zona / bairro',
             ...($this->withRegisteredAt ? ['Registado no culto'] : ['Registado em']),
         ];
     }
@@ -64,7 +64,6 @@ class PeopleExport implements FromCollection, ShouldAutoSize, WithEvents, WithHe
     {
         return [
             $person->name,
-            $person->surname,
             $person->phone ?? '',
             $person->gender->label(),
             $person->type->label(),

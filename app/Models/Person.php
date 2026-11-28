@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
-#[Fillable(['name', 'surname', 'gender', 'phone', 'location_id', 'class_group_id', 'type', 'became_member_at', 'created_by'])]
+#[Fillable(['name', 'gender', 'phone', 'location_id', 'class_group_id', 'type', 'became_member_at', 'created_by'])]
 class Person extends Model
 {
     /** @use HasFactory<PersonFactory> */
@@ -75,6 +75,6 @@ class Person extends Model
 
     public function getFullNameAttribute(): string
     {
-        return trim($this->name.' '.$this->surname);
+        return $this->name;
     }
 }

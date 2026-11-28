@@ -3,23 +3,33 @@
 namespace App\Http\Requests\Attendance;
 
 use App\Enums\GenderEnum;
+use App\Enums\PersonTypeEnum;
 use App\Models\Person;
+use App\Rules\UniquePersonPhone;
+use App\Traits\NormalizesPersonName;
 use App\Traits\NormalizesPhone;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 /**
  * Regista a presença de uma pessoa num culto. A pessoa é reconhecida pelo person_id
  * (escolhida na lista) ou pelo número de celular. Sem número, é sempre uma pessoa nova.
- * Nome, apelido e género só são obrigatórios quando a pessoa ainda não existe.
+ * Nome completo e género só são obrigatórios quando a pessoa ainda não existe.
+ *
+ * Quando a pessoa é escolhida da lista (person_id), os dados enviados também a actualizam
+ * (ver personUpdates()). Só pelo número, os dados de uma pessoa existente nunca são alterados.
  */
 class StoreAttendanceRequest extends FormRequest
 {
+    use NormalizesPersonName;
     use NormalizesPhone {
         prepareForValidation as normalizePhoneInput;
     }
+
+    /** Campos que actualizam a pessoa escolhida da lista. */
+    private const PERSON_FIELDS = ['name', 'phone', 'gender', 'location_id', 'class_group_id', 'type'];
 
     private Person|false|null $existingPerson = null;
 
@@ -32,11 +42,7 @@ class StoreAttendanceRequest extends FormRequest
     {
         $this->normalizePhoneInput();
 
-        foreach (['name', 'surname'] as $field) {
-            if (is_string($this->input($field))) {
-                $this->merge([$field => Str::squish($this->input($field))]);
-            }
-        }
+        $this->normalizePersonName();
     }
 
     public function existingPerson(): ?Person
@@ -52,22 +58,56 @@ class StoreAttendanceRequest extends FormRequest
         return $this->existingPerson ?: null;
     }
 
+    public function choosesPerson(): bool
+    {
+        return filled($this->input('person_id'));
+    }
+
     /**
      * @return array<string, array<int, mixed>>
      */
     public function rules(): array
     {
+        // Pessoa escolhida da lista: o que vier actualiza-a, por isso nome e género não podem ficar
+        // vazios e o número não pode pertencer a outra pessoa.
+        if ($this->choosesPerson()) {
+            return [
+                'person_id' => ['required', 'integer', 'exists:people,id'],
+                'phone' => ['nullable', 'string', 'regex:'.self::PHONE_REGEX, new UniquePersonPhone((int) $this->input('person_id'))],
+                'name' => ['sometimes', 'required', 'string', 'max:255'],
+                'gender' => ['sometimes', 'required', Rule::enum(GenderEnum::class)],
+                'location_id' => ['nullable', 'integer', 'exists:locations,id'],
+                'class_group_id' => ['nullable', 'integer', 'exists:class_groups,id'],
+                'type' => ['sometimes', Rule::enum(PersonTypeEnum::class)],
+            ];
+        }
+
         $isNewPerson = fn () => $this->existingPerson() === null;
 
         return [
             'person_id' => ['nullable', 'integer', 'exists:people,id'],
             'phone' => ['nullable', 'string', 'regex:'.self::PHONE_REGEX],
             'name' => [Rule::requiredIf($isNewPerson), 'nullable', 'string', 'max:255'],
-            'surname' => [Rule::requiredIf($isNewPerson), 'nullable', 'string', 'max:255'],
             'gender' => [Rule::requiredIf($isNewPerson), 'nullable', Rule::enum(GenderEnum::class)],
             'location_id' => ['nullable', 'integer', 'exists:locations,id'],
             'class_group_id' => ['nullable', 'integer', 'exists:class_groups,id'],
+            // Tipo de uma pessoa nova: membro fica membro; visitante segue a regra dos 5 cultos.
+            'type' => ['nullable', Rule::enum(PersonTypeEnum::class)],
         ];
+    }
+
+    /**
+     * Dados que actualizam a pessoa escolhida da lista (só os campos enviados).
+     *
+     * @return array<string, mixed>
+     */
+    public function personUpdates(): array
+    {
+        if (! $this->choosesPerson()) {
+            return [];
+        }
+
+        return Arr::only($this->validated(), self::PERSON_FIELDS);
     }
 
     /**
@@ -78,10 +118,10 @@ class StoreAttendanceRequest extends FormRequest
         return [
             ...$this->phoneMessages(),
             'person_id.exists' => 'Pessoa não encontrada.',
-            'name.required' => 'Indique o nome para registar a pessoa.',
-            'surname.required' => 'Indique o apelido para registar a pessoa.',
+            'name.required' => 'Indique o nome completo para registar a pessoa.',
             'gender.required' => 'Indique o género para registar a pessoa.',
             'gender.enum' => 'O género deve ser "male" ou "female".',
+            'type.enum' => 'O tipo deve ser "visitor" ou "member".',
             'location_id.exists' => 'Local não encontrado.',
             'class_group_id.exists' => 'Turma não encontrada.',
         ];
