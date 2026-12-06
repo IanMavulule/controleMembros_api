@@ -128,7 +128,7 @@ class PersonService
      */
     public function refreshMembership(Person $person): bool
     {
-        if ($person->isMember()) {
+        if ($person->isMember() || $person->isWorker()) {
             return false;
         }
 

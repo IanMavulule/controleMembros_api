@@ -73,6 +73,11 @@ class Person extends Model
         return $this->type === PersonTypeEnum::Member;
     }
 
+    public function isWorker(): bool
+    {
+        return $this->type === PersonTypeEnum::Obreiro;
+    }
+
     public function getFullNameAttribute(): string
     {
         return $this->name;
