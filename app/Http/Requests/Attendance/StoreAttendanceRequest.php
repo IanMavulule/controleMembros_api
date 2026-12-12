@@ -91,7 +91,7 @@ class StoreAttendanceRequest extends FormRequest
             'gender' => [Rule::requiredIf($isNewPerson), 'nullable', Rule::enum(GenderEnum::class)],
             'location_id' => ['nullable', 'integer', 'exists:locations,id'],
             'class_group_id' => ['nullable', 'integer', 'exists:class_groups,id'],
-            // Tipo de uma pessoa nova: membro fica membro; visitante segue a regra dos 5 cultos.
+            // Tipo de uma pessoa nova: membro e obreiro ficam como estão; visitante segue a regra dos 5 cultos.
             'type' => ['nullable', Rule::enum(PersonTypeEnum::class)],
         ];
     }
@@ -121,7 +121,7 @@ class StoreAttendanceRequest extends FormRequest
             'name.required' => 'Indique o nome completo para registar a pessoa.',
             'gender.required' => 'Indique o género para registar a pessoa.',
             'gender.enum' => 'O género deve ser "male" ou "female".',
-            'type.enum' => 'O tipo deve ser "visitor" ou "member".',
+            'type.enum' => 'O tipo deve ser "visitor", "member" ou "obreiro".',
             'location_id.exists' => 'Local não encontrado.',
             'class_group_id.exists' => 'Turma não encontrada.',
         ];

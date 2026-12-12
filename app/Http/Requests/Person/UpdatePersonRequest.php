@@ -52,8 +52,7 @@ class UpdatePersonRequest extends FormRequest
         return [
             ...$this->phoneMessages(),
             'gender.enum' => 'O género deve ser "male" ou "female".',
-            'type.enum' => 'O tipo deve ser "visitor" ou "member".',
-            'type.enum' => 'O tipo deve ser "visitor" ou "member".',
+            'type.enum' => 'O tipo deve ser "visitor", "member" ou "obreiro".',
             'location_id.exists' => 'Local não encontrado.',
             'class_group_id.exists' => 'Turma não encontrada.',
         ];

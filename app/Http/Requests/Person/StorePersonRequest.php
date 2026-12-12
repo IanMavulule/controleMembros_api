@@ -30,7 +30,7 @@ class StorePersonRequest extends FormRequest
     }
 
     /**
-     * Qualquer utilizador pode indicar o tipo (visitante/membro); sem tipo, a pessoa entra como
+     * Qualquer utilizador pode indicar o tipo (visitante/membro/obreiro); sem tipo, a pessoa entra como
      * visitante e é promovida pelas presenças.
      *
      * @return array<string, array<int, mixed>>
@@ -55,8 +55,7 @@ class StorePersonRequest extends FormRequest
         return [
             ...$this->phoneMessages(),
             'gender.enum' => 'O género deve ser "male" ou "female".',
-            'type.enum' => 'O tipo deve ser "visitor" ou "member".',
-            'type.enum' => 'O tipo deve ser "visitor" ou "member".',
+            'type.enum' => 'O tipo deve ser "visitor", "member" ou "obreiro".',
             'location_id.exists' => 'Local não encontrado.',
             'class_group_id.exists' => 'Turma não encontrada.',
         ];

@@ -122,7 +122,7 @@ class PersonService
 
     /**
      * Promove o visitante a membro quando atinge o número mínimo de cultos diferentes.
-     * Nunca despromove: um membro mantém-se membro.
+     * Nunca despromove: um membro mantém-se membro e um obreiro mantém-se obreiro.
      *
      * @return bool true se a pessoa acabou de ser promovida
      */

@@ -235,7 +235,7 @@ test('any user can change the type of a chosen person', function () {
     $this->actingAs($this->worker, 'sanctum')
         ->postJson(route('worships.attendances.store', Worship::factory()->for($this->myProgram)->create()), ['person_id' => $person->id, 'type' => 'x'])
         ->assertUnprocessable()
-        ->assertJsonValidationErrors(['type' => 'O tipo deve ser "visitor" ou "member".']);
+        ->assertJsonValidationErrors(['type' => 'O tipo deve ser "visitor", "member" ou "obreiro".']);
 });
 
 test('a new person registered as member stays member and a visitor follows the 5 worships rule', function () use ($newPerson) {
@@ -319,6 +319,21 @@ test('a visitor with four worships stays visitor', function () {
         ->assertJsonPath('promoted_to_member', false)
         ->assertJsonPath('data.type', 'visitor')
         ->assertJsonPath('data.attendances_to_membership', 1);
+});
+
+test('an obreiro stays obreiro after the fifth different worship', function () {
+    $person = Person::factory()->create(['phone' => '+258841112233', 'type' => 'obreiro']);
+    $person->worships()->attach(Worship::factory()->count(4)->create());
+
+    $this->actingAs($this->worker, 'sanctum')
+        ->postJson(route('worships.attendances.store', $this->worship), ['phone' => '+258841112233'])
+        ->assertCreated()
+        ->assertJsonPath('promoted_to_member', false)
+        ->assertJsonPath('data.type', 'obreiro')
+        ->assertJsonPath('data.type_label', 'Obreiro')
+        ->assertJsonPath('data.attendances_count', 5);
+
+    expect($person->fresh()->became_member_at)->toBeNull();
 });
 
 test('a member keeps the original membership date on new attendances', function () {

@@ -80,6 +80,7 @@ class ExportController extends Controller
         $name = match ($filters['type'] ?? null) {
             'member' => 'membros',
             'visitor' => 'visitantes',
+            'obreiro' => 'obreiros',
             default => 'pessoas',
         };
 
